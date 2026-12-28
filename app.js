@@ -36,14 +36,14 @@ function falhou(e) { if (e.codigo !== 'SESSAO' && e.codigo !== 'TROCAR_SENHA' &&
 /* ---------- entrada ---------- */
 function moldura(html) {
   tirarPin(); fecharTudo(); window.MODO = 'app';
-  app.innerHTML = '<div class="entrada"><div><div class="etiqueta"><h1>Gaveta</h1></div><div class="cartao">' + html + '</div><div class="rodape">' + creditos() + '</div></div></div>';
+  app.innerHTML = '<div class="entrada"><div><div class="etiqueta"><h1>Gaveta</h1></div><div class="cartao">' + html + '</div><div class="rodape">' + creditos() + (conta && conta.situacao === 'liberado' ? botaoPainel() : '') + '</div></div></div>';
   scrollTo(0, 0);
 }
 function creditos() {
   var c = INFO.contato || CONTATO_PADRAO;
   return '<p>Desenvolvido por <b>' + esc(c.nome) + '</b></p><p>Quer este app para você? <a target="_blank" rel="noopener" href="' + esc(linkZap(c.whatsapp, 'Olá! Quero saber mais sobre o app Gaveta.')) + '">WhatsApp</a> · <a href="mailto:' + esc(c.email) + '">' + esc(c.email) + '</a></p><p><a href="privacidade.html">Privacidade</a> · <a href="termos.html">Termos de uso</a></p>';
 }
-function esquecer() { token = ''; D = null; minis = {}; cacheArq = []; Memoria.gravar('token', ''); }
+function esquecer() { token = ''; conta = null; D = null; minis = {}; cacheArq = []; Memoria.gravar('token', ''); }
 var MANTER = '<label class="marcar"><input type="checkbox" name="manter" checked> Manter conectado neste celular</label>';
 
 /* ---------- entrar com o Google ---------- */
@@ -75,7 +75,8 @@ async function voltaDoGoogle(q) {
   conta = r.situacao; Memoria.gravar('conta', r.conta);
   telaConta();
 }
-function botaoPainel() { return Memoria.ler('painel') ? '<button class="bt t" data-a="painel">' + ic('painel') + 'Painel do desenvolvedor</button>' : ''; }
+/* Escudinho discreto. Só existe na tela da conta do desenvolvedor, e o servidor confere de novo ao abrir. */
+function botaoPainel() { return Memoria.ler('painel') ? '<button class="escudo" data-a="painel" title="Painel do desenvolvedor" aria-label="Painel do desenvolvedor">' + ic('painel') + '</button>' : ''; }
 
 /* Entrou com o Google e ainda não tem gaveta: testar, assinar, esperar ou criar. */
 function telaConta(msg) {
@@ -83,7 +84,7 @@ function telaConta(msg) {
   var s = conta.situacao, oi = '<p class="sub">Conta: ' + esc(conta.email) + ' · <button class="link" data-a="outraConta">trocar</button></p>';
   if (s === 'liberado') {
     moldura('<h2>Olá, ' + esc(conta.nome.split(' ')[0]) + '! Vamos criar sua gaveta</h2><p>O app cria uma pasta chamada <b>Gaveta</b> no seu Google Drive. Tudo o que você guardar fica lá, na sua conta.</p>' + oi +
-      '<p class="erro" role="alert">' + esc(msg || '') + '</p><button class="bt p t" data-criar="">Criar no Meu Drive</button><button class="bt t" data-criar="escolher">' + ic('pasta') + 'Escolher uma pasta</button>' + botaoPainel());
+      '<p class="erro" role="alert">' + esc(msg || '') + '</p><button class="bt p t" data-criar="">Criar no Meu Drive</button><button class="bt t" data-criar="escolher">' + ic('pasta') + 'Escolher uma pasta</button>');
     app.querySelectorAll('[data-criar]').forEach(function (b) { b.onclick = function () { criarGaveta(b.dataset.criar); }; });
     return;
   }
@@ -229,7 +230,7 @@ function telaFamilia(msg) {
     '<p class="erro" role="alert">' + esc(msg || '') + '</p><button class="bt p t" type="submit">Entrar</button></form><p class="sub">Esqueceu a senha? Peça ao dono da gaveta para criar uma nova.</p><button class="bt t" data-a="voltarEntrada">Sou o dono da gaveta</button>');
   aoEnviar($('form', app), 'Entrando…', async function (c) {
     var r = await chamar('entrar', { familia: c.familia.value, usuario: c.usuario.value, senha: c.senha.value, manter: c.manter.checked, aparelho: aparelho() });
-    token = r.token; Memoria.gravar('token', token, !c.manter.checked); Memoria.gravar('familia', c.familia.value.trim().toUpperCase());
+    token = r.token; Memoria.gravar('token', token, !c.manter.checked); Memoria.gravar('familia', c.familia.value.trim().toUpperCase()); Memoria.gravar('painel', '');
     if (r.trocarSenha) telaNovaSenha(); else await carregar();
   });
 }
@@ -355,9 +356,9 @@ function htmlFamilia() {
 function htmlConta() {
   var lx = D.documentos.length - ativos().length;
   return '<section class="bloco"><div class="item"><span class="bola" style="--c:#0f5445">' + esc(D.eu.nome.charAt(0).toUpperCase()) + '</span><span class="txt"><b>' + esc(D.eu.nome) + '</b><small>' + esc(D.eu.usuario) + ' · ' + PERFIS[D.eu.perfil] + '</small></span></div></section><section class="bloco">' +
-(Memoria.ler('painel') ? item('painel', '', ic('painel'), 'Painel do desenvolvedor', 'Clientes, prazos e pagamentos') : '') + (admin() ? item('licenca', '', ic('chave'), 'Assinatura', nomeLicenca(D.licenca) + (D.licenca.situacao === 'ativa' && D.licenca.validade ? ' até ' + dataBr(D.licenca.validade) : '')) : '') +
+(admin() ? item('licenca', '', ic('chave'), 'Assinatura', nomeLicenca(D.licenca) + (D.licenca.situacao === 'ativa' && D.licenca.validade ? ' até ' + dataBr(D.licenca.validade) : '')) : '') +
     item('pin', '', ic('cadeado'), 'PIN para abrir o app', D.eu.temPin ? 'Ligado' : 'Desligado') + (D.eu.google ? '' : item('senha', '', ic('chave'), 'Trocar minha senha')) + item('aparelhos', '', ic('celular'), 'Aparelhos conectados') + (edita() ? item('lixeira', '', ic('lixo'), 'Lixeira', plural(lx, 'documento', 'documentos')) : '') +
-    item('ajuda', '', ic('ajuda'), 'Como usar') + item('atualizar', '', ic('girar'), 'Atualizar a lista') + item('sair', '', ic('sair'), 'Sair deste celular') + '</section><div class="sub creditos" style="text-align:center"><p>Gaveta ' + esc(D.versao) + '</p>' + creditos() + '</div>';
+    item('ajuda', '', ic('ajuda'), 'Como usar') + item('atualizar', '', ic('girar'), 'Atualizar a lista') + item('sair', '', ic('sair'), 'Sair deste celular') + '</section><div class="sub creditos" style="text-align:center"><p>Gaveta ' + esc(D.versao) + '</p>' + creditos() + botaoPainel() + '</div>';
 }
 async function buscarMinis() {
   var ids = Array.from(document.querySelectorAll('[data-mini]'), function (e) { return e.dataset.mini; }).filter(function (i) { return !(i in minis) && !pedindo[i]; }).slice(0, 40);
