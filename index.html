@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Gaveta: documentos da família</title>
+  <meta name="description" content="Escaneie, guarde e ache os documentos da família pelo celular. Tudo fica no seu Google Drive.">
+  <meta name="author" content="Adilton Andre">
+  <meta name="theme-color" content="#0f5445">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icones/icone.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icones/icone-180.png">
+  <link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+  <div id="app"><div class="abrindo"><span class="giro"></span><p>Abrindo a gaveta…</p></div></div>
+  <div id="avisos" role="status" aria-live="polite"></div>
+  <noscript><p style="padding:24px">O Gaveta precisa do JavaScript ligado no navegador.</p></noscript>
+  <script src="config.js"></script>
+  <script src="base.js"></script>
+  <script src="imagem.js"></script>
+  <script src="painel.js"></script>
+  <script src="app.js"></script>
+  <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () { console.info('Sem modo aplicativo'); });</script>
+</body>
+</html>
