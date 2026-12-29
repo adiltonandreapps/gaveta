@@ -118,4 +118,5 @@ details{background:var(--papel);border-radius:11px;padding:0 14px;box-shadow:var
 .rodape a{color:inherit}.rodape p+p{margin-top:6px}.anda{width:200px;height:8px;border-radius:4px;background:var(--linha);overflow:hidden}.anda i{display:block;height:100%;background:var(--acao);transition:width .2s}
 ol.passos{margin:0;padding-left:20px;display:grid;gap:8px}ol.passos a,.link{color:var(--acao);text-decoration:underline}
 .texto{max-width:680px;margin:0 auto;padding:24px 18px 60px}.texto h2{margin:26px 0 8px}.texto p,.texto li{margin:0 0 8px}
+.doc .trecho{display:block;margin-top:6px;overflow-wrap:anywhere}.trecho mark{background:#f4bd2a;color:#17212b;border-radius:3px;padding:0 2px}
 .escudo{width:44px;height:44px;display:grid;place-items:center;margin:6px auto 0;opacity:.35;color:inherit}.escudo svg{width:17px;height:17px}.escudo:hover,.escudo:focus-visible{opacity:1}

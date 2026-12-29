@@ -214,7 +214,7 @@ function telaPin() {
     try { await chamar('desbloquear', { pin: c.value }); }
     catch (e) { c.value = ''; if (e.codigo === 'SESSAO') { esquecer(); telaEntrar(e.message); return; } throw e; }
     tirarPin();
-    if (!D) await carregar();
+    if (!D) await carregar(); else lerPendentes();
   });
 }
 function telaEntrar(msg) {
@@ -245,7 +245,44 @@ function telaNovaSenha() {
   moldura('<h2>Crie sua senha</h2><p class="sub">A senha que você recebeu é provisória. Escolha uma só sua.</p><form>' + CAMPOS_SENHA + '<button class="bt p t" type="submit">Salvar e continuar</button></form>');
   aoEnviar($('form', app), 'Salvando…', async function (c) { await trocar(c); await carregar(); });
 }
-async function carregar(abertura) { D = await chamar('inicio', { abertura: !!abertura }); aba = 'docs'; window.MODO = 'app'; desenhar(); }
+async function carregar(abertura) { D = await chamar('inicio', { abertura: !!abertura }); aba = 'docs'; window.MODO = 'app'; desenhar(); lerPendentes(); }
+
+/* ---------- busca dentro dos documentos ---------- */
+var achados = { texto: '', r: {}, procurando: false }, espera = 0, lendo = false, pulados = {};
+function porLer() { return ativos().filter(function (d) { return !d.lido; }); }
+/* O servidor lê um documento por vez, enquanto o app está aberto. Se falhar, tenta de novo em outra abertura. */
+async function lerPendentes() {
+  if (lendo || !D || !edita() || !D.licenca.pode) return;
+  lendo = true;
+  var meu = D, erros = 0, d;
+  try {
+    while (D === meu && !document.hidden && erros < 2 && (d = porLer().filter(function (x) { return !pulados[x.id]; }).sort(function (a, b) { return b.criadoEm.localeCompare(a.criadoEm); })[0])) {
+      try { d.lido = (await servidor('lerTexto', token, { id: d.id })).lido; erros = 0; if (!d.lido) pulados[d.id] = true; }
+      catch (e) { console.info('Leitura fica para depois:', e.message); if (e.codigo) break; pulados[d.id] = true; erros++; }
+      if (D !== meu) break;
+      if (d.lido === 'sim' && filtro.texto) procurarDentro();
+      if ($('#leitura')) $('#leitura').textContent = textoLeitura();
+    }
+  } finally { lendo = false; }
+  if (D && D !== meu) lerPendentes();
+}
+function textoLeitura() {
+  var n = ativos().filter(function (d) { return d.lido === 'sim'; }).length, f = porLer().length;
+  return plural(n, 'documento lido', 'documentos lidos') + (f ? ' · ' + plural(f, 'por ler', 'por ler') : '');
+}
+function procurarDentro() {
+  clearTimeout(espera);
+  var q = filtro.texto;
+  if (semAcento(q).trim().length < 3 || !ativos().some(function (d) { return d.lido === 'sim'; })) { achados = { texto: '', r: {}, procurando: false }; return; }
+  if (achados.texto !== q) achados = { texto: q, r: {}, procurando: true };
+  espera = setTimeout(async function () {
+    var r = {};
+    try { r = await chamar('buscarTexto', { texto: q }); } catch (e) { if (D) falhou(e); }
+    if (!D || achados.texto !== q || filtro.texto !== q) return;
+    achados = { texto: q, r: r, procurando: false };
+    if (aba === 'docs' && window.MODO === 'app') corpo();
+  }, 450);
+}
 
 /* ---------- telas principais ---------- */
 function admin() { return D.eu.perfil === 'admin'; }
@@ -273,24 +310,24 @@ function desenhar() {
   abas.push(['conta', 'conta', 'Conta']);
   var u = urgentes().length, n = ativos().length;
   app.innerHTML = '<header class="topo"><div class="larg"><div class="etiqueta"><h1>Gaveta</h1><span>' + plural(n, 'documento', 'documentos') + '</span></div>' +
-    (aba === 'docs' ? '<label class="busca">' + ic('busca') + '<input id="busca" type="search" placeholder="Buscar por nome, pessoa, loja…" aria-label="Buscar documentos" value="' + esc(filtro.texto) + '"></label>' : '') +
+    (aba === 'docs' ? '<label class="busca">' + ic('busca') + '<input id="busca" type="search" placeholder="Buscar nome, loja, número…" aria-label="Buscar documentos" value="' + esc(filtro.texto) + '"></label>' : '') +
     '</div></header><main class="larg" id="corpo"></main><nav class="nav">' + abas.map(function (a) {
       return a[0] === '+' ? '<button class="mais" data-a="guardar"><span>' + ic('scan') + '</span>Guardar</button>' :
         '<button data-a="aba" data-id="' + a[0] + '"' + (aba === a[0] ? ' aria-current="page"' : '') + '>' + ic(a[1]) + a[2] + (a[0] === 'vence' && u ? '<em>' + u + '</em>' : '') + '</button>';
     }).join('') + '</nav>';
   var b = $('#busca');
-  if (b) b.oninput = function () { filtro.texto = b.value; limite = 40; corpo(); };
+  if (b) b.oninput = function () { filtro.texto = b.value; limite = 40; procurarDentro(); corpo(); };
   corpo();
 }
 function corpo() { $('#corpo').innerHTML = { docs: htmlDocs, vence: htmlVence, familia: htmlFamilia, conta: htmlConta }[aba](); buscarMinis(); }
 
 function filtrados() {
-  var termos = semAcento(filtro.texto).split(/\s+/).filter(Boolean);
+  var termos = semAcento(filtro.texto).split(/\s+/).filter(Boolean), dentro = achados.texto === filtro.texto ? achados.r : {};
   var l = ativos().filter(function (d) {
     if (filtro.pessoa && d.pessoaId !== filtro.pessoa || filtro.categoria && d.categoriaId !== filtro.categoria || filtro.fav && !d.favorito) return false;
     if (!termos.length) return true;
     var t = semAcento([d.titulo, d.obs, pessoa(d.pessoaId).nome, categoria(d.categoriaId), dataBr(d.data), d.valor !== null ? dinheiro(d.valor) : ''].join(' '));
-    return termos.every(function (x) { return t.indexOf(x) >= 0; });
+    return termos.every(function (x, i) { return t.indexOf(x) >= 0 || dentro[d.id] && dentro[d.id].tem[i]; });
   });
   var o = filtro.ordem;
   return l.sort(function (a, b) {
@@ -301,10 +338,10 @@ function filtrados() {
 }
 function ext(d) { return d.nomeArquivo.split('.').pop().toUpperCase(); }
 function cartao(d, acao) {
-  var p = pessoa(d.pessoaId);
+  var p = pessoa(d.pessoaId), a = !acao && aba === 'docs' && filtro.texto && achados.texto === filtro.texto && achados.r[d.id];
   return '<button class="doc" data-a="' + (acao || 'ver') + '" data-id="' + esc(d.id) + '" data-dono="' + esc(p.nome) + '" style="--c:' + esc(p.cor) + '"><span class="mini" data-mini="' + esc(d.id) + '">' +
     (minis[d.id] ? '<img alt="" src="' + esc(minis[d.id]) + '">' : ext(d)) + '</span><span class="txt"><b>' + esc(d.titulo) + '</b><small>' + esc(categoria(d.categoriaId)) +
-    (d.data ? ' · ' + dataBr(d.data) : '') + (d.valor !== null ? ' · ' + dinheiro(d.valor) : '') + '</small>' + (d.validade ? '<br>' + selo(d) : '') + '</span>' +
+    (d.data ? ' · ' + dataBr(d.data) : '') + (d.valor !== null ? ' · ' + dinheiro(d.valor) : '') + '</small>' + (d.validade ? '<br>' + selo(d) : '') + (a ? '<small class="trecho">' + esc(a.antes) + '<mark>' + esc(a.achado) + '</mark>' + esc(a.depois) + '</small>' : '') + '</span>' +
     (d.favorito ? '<span class="estrela" role="img" aria-label="Favorito">' + ic('estrela') + '</span>' : '') + '</button>';
 }
 var LICENCA = {
@@ -330,8 +367,8 @@ function listaDocs() {
     '<div class="fila">' + chips + '</div><div class="duas"><select data-f="categoria" aria-label="Categoria"><option value="">Categorias</option>' + opcoesCat(filtro.categoria) +
     '</select><select data-f="ordem" aria-label="Ordem">' + [['recentes', 'Mais recentes'], ['data', 'Por data'], ['nome', 'De A a Z']].map(function (o) { return '<option value="' + o[0] + '"' + (filtro.ordem === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') +
     '</select></div><div class="resumo"><span>' + plural(l.length, 'documento', 'documentos') + '</span>' + (temValor ? '<span>Soma: ' + dinheiro(soma) + '</span>' : '') + '</div>' +
-    (l.length ? '<div class="lista">' + l.slice(0, limite).map(function (d) { return cartao(d); }).join('') + '</div>' + (l.length > limite ? '<p style="margin-top:18px"><button class="bt t" data-a="maisDocs">Mostrar mais</button></p>' : '') :
-      '<div class="vazio"><h2>Nada encontrado</h2><p>Tente outra palavra ou limpe os filtros.</p><button class="bt" data-a="limpar">Limpar filtros</button></div>');
+    (l.length ? '<div class="lista">' + l.slice(0, limite).map(function (d) { return cartao(d); }).join('') + '</div>' + (l.length > limite ? '<p style="margin-top:18px"><button class="bt t" data-a="maisDocs">Mostrar mais</button></p>' : '') : achados.procurando ? '<div class="vazio"><span class="giro"></span><p>Procurando dentro dos documentos…</p></div>' :
+      '<div class="vazio"><h2>Nada encontrado</h2><p>Tente outra palavra ou limpe os filtros.' + (filtro.texto && porLer().length ? ' O app ainda não leu o texto de ' + plural(porLer().length, 'documento', 'documentos') + '.' : '') + '</p><button class="bt" data-a="limpar">Limpar filtros</button></div>');
 }
 function opcoesCat(sel) {
   return D.categorias.slice().sort(function (a, b) { return a.nome.localeCompare(b.nome, 'pt-BR'); }).map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === sel ? ' selected' : '') + '>' + esc(c.nome) + '</option>'; }).join('');
@@ -358,7 +395,7 @@ function htmlConta() {
   return '<section class="bloco"><div class="item"><span class="bola" style="--c:#0f5445">' + esc(D.eu.nome.charAt(0).toUpperCase()) + '</span><span class="txt"><b>' + esc(D.eu.nome) + '</b><small>' + esc(D.eu.usuario) + ' · ' + PERFIS[D.eu.perfil] + '</small></span></div></section><section class="bloco">' +
 (admin() ? item('licenca', '', ic('chave'), 'Assinatura', nomeLicenca(D.licenca) + (D.licenca.situacao === 'ativa' && D.licenca.validade ? ' até ' + dataBr(D.licenca.validade) : '')) : '') +
     item('pin', '', ic('cadeado'), 'PIN para abrir o app', D.eu.temPin ? 'Ligado' : 'Desligado') + (D.eu.google ? '' : item('senha', '', ic('chave'), 'Trocar minha senha')) + item('aparelhos', '', ic('celular'), 'Aparelhos conectados') + (edita() ? item('lixeira', '', ic('lixo'), 'Lixeira', plural(lx, 'documento', 'documentos')) : '') +
-    item('ajuda', '', ic('ajuda'), 'Como usar') + item('atualizar', '', ic('girar'), 'Atualizar a lista') + item('sair', '', ic('sair'), 'Sair deste celular') + '</section><div class="sub creditos" style="text-align:center"><p>Gaveta ' + esc(D.versao) + '</p>' + creditos() + botaoPainel() + '</div>';
+    '<div class="item">' + ic('busca') + '<span class="txt"><b>Busca no texto</b><small id="leitura">' + textoLeitura() + '</small></span></div>' + item('ajuda', '', ic('ajuda'), 'Como usar') + item('atualizar', '', ic('girar'), 'Atualizar a lista') + item('sair', '', ic('sair'), 'Sair deste celular') + '</section><div class="sub creditos" style="text-align:center"><p>Gaveta ' + esc(D.versao) + '</p>' + creditos() + botaoPainel() + '</div>';
 }
 async function buscarMinis() {
   var ids = Array.from(document.querySelectorAll('[data-mini]'), function (e) { return e.dataset.mini; }).filter(function (i) { return !(i in minis) && !pedindo[i]; }).slice(0, 40);
@@ -416,7 +453,9 @@ async function verDoc(id) {
   var f = abrir(cab(d.titulo, true) + '<div class="ver"><div class="carrega"><span class="giro"></span>Trazendo o documento…</div></div><dl>' +
     linhaDl('De quem', esc(pessoa(d.pessoaId).nome)) + linhaDl('Categoria', esc(categoria(d.categoriaId))) + linhaDl('Data', dataBr(d.data)) + linhaDl('Validade', selo(d)) +
     linhaDl('Valor', d.valor !== null ? dinheiro(d.valor) : '') + linhaDl('Observação', esc(d.obs)) + linhaDl('Arquivo', ext(d) + ' · ' + tamanho(d.tamanho) + (d.paginas > 1 ? ' · ' + d.paginas + ' páginas' : '')) +
-    linhaDl('Guardado', quando(d.criadoEm) + (d.criadoPor ? '\npor ' + esc(d.criadoPor) : '')) + '</dl>' +
+    linhaDl('Guardado', quando(d.criadoEm) + (d.criadoPor ? '\npor ' + esc(d.criadoPor) : '')) +
+    linhaDl('Busca no texto', { sim: 'Pronta', vazio: 'Não achei letras', falhou: 'Não consegui ler' }[d.lido] || 'Ainda não foi lido') + '</dl>' +
+    (edita() && D.licenca.pode && /vazio|falhou/.test(d.lido) ? '<button class="bt t" style="margin-top:12px" data-reler>Tentar ler de novo</button>' : '') +
     (edita() ? '<div class="par" style="margin-top:12px"><button class="bt" data-a="editar" data-id="' + esc(id) + '">' + ic('lapis') + 'Editar</button><button class="bt x" data-a="apagar" data-id="' + esc(id) + '">' + ic('lixo') + 'Apagar</button></div>' : '') +
     '<div class="barra"><button class="bt p" data-baixar disabled>' + ic('baixar') + 'Baixar</button><button class="bt" data-enviar hidden>' + ic('enviar') + 'Enviar</button></div>',
     { cheia: true, fechou: function () { if (url) URL.revokeObjectURL(url); } });
@@ -427,6 +466,16 @@ async function verDoc(id) {
     chamar('favoritar', { id: id, favorito: d.favorito }).catch(function (e) { d.favorito = !d.favorito; es.classList.toggle('estrela', d.favorito); es.setAttribute('aria-pressed', d.favorito); if (D) corpo(); falhou(e); });
   };
   $('.cab', f).appendChild(es);
+  var rl = $('[data-reler]', f);
+  if (rl) rl.onclick = async function () {
+    rl.disabled = true; rl.textContent = 'Lendo…';
+    try {
+      d.lido = (await chamar('lerTexto', { id: id, denovo: true })).lido;
+      avisar(d.lido === 'sim' ? 'Texto lido. Já entra na busca.' : 'Não consegui ler. Escaneie de novo com mais luz.', d.lido !== 'sim');
+      if (d.lido === 'sim') return rl.remove();
+    } catch (e) { falhou(e); }
+    rl.disabled = false; rl.textContent = 'Tentar ler de novo';
+  };
   var ver = $('.ver', f), a;
   try { a = await pegarArquivo(id, function (v) { var t = $('.carrega', ver); if (t && v < 1) t.lastChild.textContent = 'Trazendo o documento… ' + Math.round(v * 100) + '%'; }); }
   catch (e) { ver.innerHTML = '<div class="carrega"><b>' + esc(e.message) + '</b></div>'; return; }
@@ -678,6 +727,7 @@ function telaFicha(itens, veioDoScan) {
     fechar(f); if (veioDoScan) largar();
     aba = 'docs'; filtro = { texto: '', pessoa: '', categoria: '', ordem: 'recentes', fav: false }; desenhar(); scrollTo(0, 0);
     avisar(total > 1 ? total + ' documentos guardados.' : 'Documento guardado.');
+    lerPendentes();
   });
 }
 function telaEditar(id) {
@@ -827,7 +877,7 @@ function telaDaLixeira(id) {
 function telaAjuda() {
   var l = [['Escanear um documento', 'Toque em Guardar e em Escanear com a câmera. Ponha a folha sobre um fundo escuro, com boa luz, e fotografe de cima. O app acha os cantos; arraste os pontos se precisar. Para mais folhas, toque em Página. No fim, toque em Continuar, preencha a ficha e guarde.'],
     ['Guardar PDF ou XML de nota fiscal', 'Toque em Guardar e em Enviar arquivo pronto. Pode escolher vários de uma vez. Cada arquivo pode ter até ' + D.maxMB + ' MB.'],
-    ['Achar um documento', 'Use a busca do topo: ela procura no nome, na pessoa, na categoria, na data, no valor e na observação. Os botões com cores filtram por pessoa.'],
+    ['Achar um documento', 'Use a busca do topo: ela procura na ficha e também no texto escrito dentro do documento, como o nome da loja ou o CPF. Depois de guardar, o app leva alguns segundos para ler o texto; deixe-o aberto. Letra de mão e foto borrada podem não ser lidas. Os botões com cores filtram por pessoa.'],
     ['Baixar ou mandar no WhatsApp', 'Abra o documento e espere ele aparecer. Baixar salva no celular. Enviar abre a lista de aplicativos, quando o navegador permite.'],
     ['Avisos de validade', 'Preencha a validade de CNH, seguro, garantia e outros. A aba Validades mostra o que já venceu e o que vence em 30 dias.'],
     ['Cadastrar a família', 'Só o administrador. Ninguém da família precisa de Gmail. Na aba Família, Pessoas são os donos dos documentos, e podem ser crianças. Usuários são quem entra com senha. Em cada usuário você marca de quem ele pode ver os documentos.'],
@@ -854,7 +904,7 @@ var TOQUES = {
   pessoa: function (id) { filtro.pessoa = id; if (!id) filtro.fav = false; limite = 40; manterFila(corpo); },
   fav: function () { filtro.fav = !filtro.fav; limite = 40; manterFila(corpo); },
   maisDocs: function () { limite += 40; corpo(); },
-  limpar: function () { filtro.texto = filtro.pessoa = filtro.categoria = ''; filtro.fav = false; desenhar(); },
+  limpar: function () { filtro.texto = filtro.pessoa = filtro.categoria = ''; filtro.fav = false; procurarDentro(); desenhar(); },
   apagar: async function (id) {
     var d = doc(id);
     if (!await confirmar('Apagar este documento?', '“' + d.titulo + '” vai para a lixeira. Dá para restaurar depois.', 'Apagar', true)) return;
@@ -884,7 +934,7 @@ document.addEventListener('change', function (e) {
 var saiuEm = 0;
 document.addEventListener('visibilitychange', function () {
   if (document.hidden) { saiuEm = Date.now(); return; }
-  if (D && D.eu.temPin && saiuEm && Date.now() - saiuEm > 3e5) telaPin();
+  if (D && D.eu.temPin && saiuEm && Date.now() - saiuEm > 3e5) telaPin(); else lerPendentes();
 });
 
 /* ---------- começo ---------- */
