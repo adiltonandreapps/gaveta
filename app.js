@@ -36,7 +36,7 @@ function falhou(e) { if (e.codigo !== 'SESSAO' && e.codigo !== 'TROCAR_SENHA' &&
 /* ---------- entrada ---------- */
 function moldura(html) {
   tirarPin(); fecharTudo(); window.MODO = 'app';
-  app.innerHTML = '<div class="entrada"><div><div class="etiqueta"><h1>Gaveta</h1></div><div class="cartao">' + html + '</div><div class="rodape">' + creditos() + (conta && conta.situacao === 'liberado' ? botaoPainel() : '') + '</div></div></div>';
+  app.innerHTML = '<div class="entrada"><div><div class="etiqueta"><h1>Gaveta</h1></div><div class="cartao">' + html + '</div><div class="instalar">' + Instalar.botao() + '</div><div class="rodape">' + creditos() + (conta && conta.situacao === 'liberado' ? botaoPainel() : '') + '</div></div></div>';
   scrollTo(0, 0);
 }
 function creditos() {
@@ -397,7 +397,7 @@ function htmlConta() {
   return '<section class="bloco"><div class="item"><span class="bola" style="--c:#0f5445">' + esc(D.eu.nome.charAt(0).toUpperCase()) + '</span><span class="txt"><b>' + esc(D.eu.nome) + '</b><small>' + esc(D.eu.usuario) + ' · ' + PERFIS[D.eu.perfil] + '</small></span></div></section><section class="bloco">' +
 (admin() ? item('licenca', '', ic('chave'), 'Assinatura', nomeLicenca(D.licenca) + (D.licenca.situacao === 'ativa' && D.licenca.validade ? ' até ' + dataBr(D.licenca.validade) : '')) : '') +
     item('pin', '', ic('cadeado'), 'PIN para abrir o app', D.eu.temPin ? 'Ligado' : 'Desligado') + (D.eu.google ? '' : item('senha', '', ic('chave'), 'Trocar minha senha')) + item('aparelhos', '', ic('celular'), 'Aparelhos conectados') + (edita() ? item('lixeira', '', ic('lixo'), 'Lixeira', plural(lx, 'documento', 'documentos')) : '') +
-    '<div class="item">' + ic('busca') + '<span class="txt"><b>Busca no texto</b><small id="leitura">' + textoLeitura() + '</small></span></div>' + item('ajuda', '', ic('ajuda'), 'Como usar') + item('atualizar', '', ic('girar'), 'Atualizar a lista') + item('sair', '', ic('sair'), 'Sair deste celular') + '</section><div class="sub creditos" style="text-align:center"><p>Gaveta ' + esc(D.versao) + '</p>' + creditos() + botaoPainel() + '</div>';
+    '<div class="item">' + ic('busca') + '<span class="txt"><b>Busca no texto</b><small id="leitura">' + textoLeitura() + '</small></span></div>' + (Instalar.instalado() ? '' : item('instalar', '', ic('baixar'), 'Instalar no celular', 'Põe o ícone junto dos seus apps')) + item('ajuda', '', ic('ajuda'), 'Como usar') + item('atualizar', '', ic('girar'), 'Atualizar a lista') + item('sair', '', ic('sair'), 'Sair deste celular') + '</section><div class="sub creditos" style="text-align:center"><p>Gaveta ' + esc(D.versao) + '</p>' + creditos() + botaoPainel() + '</div>';
 }
 async function buscarMinis() {
   var ids = Array.from(document.querySelectorAll('[data-mini]'), function (e) { return e.dataset.mini; }).filter(function (i) { return !(i in minis) && !pedindo[i]; }).slice(0, 40);
@@ -979,7 +979,7 @@ function telaAjuda() {
     ['Perdi o celular', 'Entre por outro aparelho, abra Conta, Aparelhos conectados e desconecte o celular perdido. Depois troque sua senha, do app ou do Google.'],
     ['Apaguei sem querer', 'Vá em Conta, Lixeira, toque no documento e em Restaurar.'],
     ['Onde ficam os arquivos', 'Na pasta Gaveta, no Google Drive de quem criou. Pode mover a pasta de lugar, mas não apague nem edite a planilha de dados que fica dentro dela.'],
-    ['Pôr o app na tela inicial', 'Android, no Chrome: menu de três pontos, Instalar app. iPhone, no Safari: botão Compartilhar, Adicionar à Tela de Início.']];
+    ['Pôr o app na tela inicial', 'Em Conta, ou na tela de entrada, toque em Instalar no celular. No Android, confirme em Instalar. No iPhone, siga os passos que aparecem, pelo Safari.']];
   abrir(cab('Como usar', true) + '<div class="pilha">' + l.map(function (x) { return '<details><summary>' + x[0] + '</summary><p>' + x[1] + '</p></details>'; }).join('') + '</div>', { cheia: true });
 }
 
@@ -991,7 +991,7 @@ function abrirPainel() { clearInterval(vigia); fecharTudo(); Painel.abrir(functi
 }); }
 var TOQUES = {
   google: irAoGoogle, familia_: function () { telaFamilia(); }, voltarEntrada: function () { Memoria.gravar('familia', ''); telaEntrar(); }, verConta: function () { verConta(); }, outroPedido: function () { telaPedido(); },
-  outraConta: function () { clearInterval(vigia); Memoria.gravar('conta', ''); Memoria.gravar('painel', ''); telaEntrar(); }, painel: abrirPainel, convidar: function () { telaConvite(); },
+  outraConta: function () { clearInterval(vigia); Memoria.gravar('conta', ''); Memoria.gravar('painel', ''); telaEntrar(); }, painel: abrirPainel, instalar: Instalar.abrir, convidar: function () { telaConvite(); },
   fechar: tentarFechar, guardar: telaGuardar, nomes: telaNomes, ver: verDoc, editar: telaEditar, pessoaForm: telaPessoa, usuarioForm: telaUsuario, categoriaForm: telaCategoria,
   historico: telaHistorico, pin: telaDefinirPin, aparelhos: telaAparelhos, licenca: telaLicenca, senha: telaSenha, lixeira: telaLixeira, daLixeira: telaDaLixeira, ajuda: telaAjuda,
   aba: function (id) { aba = id; desenhar(); scrollTo(0, 0); },
