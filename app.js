@@ -257,9 +257,10 @@ async function lerPendentes() {
   var meu = D, erros = 0, d;
   try {
     while (D === meu && !document.hidden && erros < 2 && (d = porLer().filter(function (x) { return !pulados[x.id]; }).sort(function (a, b) { return b.criadoEm.localeCompare(a.criadoEm); })[0])) {
-      try { d.lido = (await servidor('lerTexto', token, { id: d.id })).lido; erros = 0; if (!d.lido) pulados[d.id] = true; }
+      try { var r = await servidor('lerTexto', token, { id: d.id }); d.lido = r.lido; d.sugestao = r.sugestao || ''; erros = 0; if (!d.lido) pulados[d.id] = true; }
       catch (e) { console.info('Leitura fica para depois:', e.message); if (e.codigo) break; pulados[d.id] = true; erros++; }
       if (D !== meu) break;
+      if (d.sugestao && aba === 'docs' && window.MODO === 'app') corpo();
       if (d.lido === 'sim' && filtro.texto) procurarDentro();
       if ($('#leitura')) $('#leitura').textContent = textoLeitura();
     }
@@ -326,7 +327,7 @@ function filtrados() {
   var l = ativos().filter(function (d) {
     if (filtro.pessoa && d.pessoaId !== filtro.pessoa || filtro.categoria && d.categoriaId !== filtro.categoria || filtro.fav && !d.favorito) return false;
     if (!termos.length) return true;
-    var t = semAcento([d.titulo, d.obs, pessoa(d.pessoaId).nome, categoria(d.categoriaId), dataBr(d.data), d.valor !== null ? dinheiro(d.valor) : ''].join(' '));
+    var tipo = tipoDoTitulo(d.titulo), t = semAcento([d.titulo, tipo ? tipo.nome + ' ' + tipo.outros : '', d.obs, pessoa(d.pessoaId).nome, categoria(d.categoriaId), dataBr(d.data), d.valor !== null ? dinheiro(d.valor) : ''].join(' '));
     return termos.every(function (x, i) { return t.indexOf(x) >= 0 || dentro[d.id] && dentro[d.id].tem[i]; });
   });
   var o = filtro.ordem;
@@ -364,6 +365,7 @@ function listaDocs() {
   var chips = '<button class="chip" data-a="pessoa" data-id="" aria-pressed="' + (!filtro.pessoa && !filtro.fav) + '">Todos</button><button class="chip" data-a="fav" aria-pressed="' + filtro.fav + '">Favoritos</button>' +
     D.pessoas.map(function (p) { return '<button class="chip" data-a="pessoa" data-id="' + esc(p.id) + '" aria-pressed="' + (filtro.pessoa === p.id) + '" style="--c:' + esc(p.cor) + '"><i></i>' + esc(p.nome) + '</button>'; }).join('');
   return (u ? '<button class="aviso" data-a="aba" data-id="vence">' + ic('relogio') + '<span>' + plural(u, 'documento vencido ou perto de vencer', 'documentos vencidos ou perto de vencer') + '</span></button>' : '') +
+    (sugestoes().length ? '<button class="aviso" data-a="nomes">' + ic('lapis') + '<span>' + plural(sugestoes().length, 'nome para padronizar', 'nomes para padronizar') + '</span></button>' : '') +
     '<div class="fila">' + chips + '</div><div class="duas"><select data-f="categoria" aria-label="Categoria"><option value="">Categorias</option>' + opcoesCat(filtro.categoria) +
     '</select><select data-f="ordem" aria-label="Ordem">' + [['recentes', 'Mais recentes'], ['data', 'Por data'], ['nome', 'De A a Z']].map(function (o) { return '<option value="' + o[0] + '"' + (filtro.ordem === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') +
     '</select></div><div class="resumo"><span>' + plural(l.length, 'documento', 'documentos') + '</span>' + (temValor ? '<span>Soma: ' + dinheiro(soma) + '</span>' : '') + '</div>' +
@@ -681,9 +683,96 @@ async function arquivosProntos(l) {
   if (bons.length) telaFicha(bons, false);
 }
 
+/* ---------- nomes padrão ----------
+   [nome, categoria, outros jeitos de escrever, o que falta completar]. Sem o último, completa com o nome da pessoa. */
+var TIPOS_DOC = [
+  ['CNH', 'Documentos pessoais', 'cnh|habilitacao|carteira de motorista|carta de motorista'],
+  ['RG', 'Documentos pessoais', 'rg|identidade'],
+  ['CPF', 'Documentos pessoais', 'cpf'],
+  ['Certidão de nascimento', 'Documentos pessoais', 'certidao de nascimento|registro de nascimento'],
+  ['Certidão de casamento', 'Documentos pessoais', 'certidao de casamento'],
+  ['Título de eleitor', 'Documentos pessoais', 'titulo de eleitor|titulo eleitoral'],
+  ['Passaporte', 'Documentos pessoais', 'passaporte'],
+  ['Carteira de trabalho', 'Trabalho', 'carteira de trabalho|ctps'],
+  ['Cartão do SUS', 'Saúde', 'cartao do sus|cartao sus|cartao de saude'],
+  ['Carteira de vacinação', 'Saúde', 'carteira de vacina|carteira de vacinacao|cartao de vacina|caderneta de vacinacao'],
+  ['Comprovante de residência', 'Contas e comprovantes', 'comprovante de residencia|comprovante de endereco'],
+  ['Nota fiscal', 'Notas fiscais', 'nota fiscal|nf|nfe|danfe', 'a loja ou o produto'],
+  ['Garantia', 'Garantias e manuais', 'garantia', 'o produto'],
+  ['Comprovante de pagamento', 'Contas e comprovantes', 'comprovante de pagamento', 'o que foi pago'],
+  ['Conta de luz', 'Contas e comprovantes', 'conta de luz|conta de energia', 'o mês'],
+  ['Conta de água', 'Contas e comprovantes', 'conta de agua', 'o mês'],
+  ['Documento do veículo', 'Veículo', 'crlv|documento do carro|documento da moto|documento do veiculo', 'o modelo ou a placa'],
+  ['Contrato', 'Outros', 'contrato', 'o assunto'],
+  ['Receita médica', 'Saúde', 'receita medica', 'o remédio'],
+  ['Exame', 'Saúde', 'exame', 'o tipo de exame'],
+  ['Holerite', 'Trabalho', 'holerite|contracheque', 'o mês'],
+  ['Imposto de renda', 'Banco e impostos', 'imposto de renda|irpf', 'o ano'],
+  ['Certificado', 'Escola e cursos', 'certificado|diploma', 'o curso']
+].map(function (t) { return { nome: t[0], categoria: t[1], outros: t[2].replace(/\|/g, ' '), acha: new RegExp('(^|[^a-z0-9])(' + t[2] + ')(?![a-z0-9])'), falta: t[3] || '' }; });
+function tipoPorNome(n) { return TIPOS_DOC.find(function (t) { return t.nome === n; }); }
+function tipoDoTitulo(titulo) { var s = semAcento(titulo); return TIPOS_DOC.find(function (t) { return t.acha.test(s); }); }
+function noPadrao(titulo, t) { return semAcento(titulo).indexOf(semAcento(t.nome)) >= 0; }
+function nomePadrao(t, pessoaId) { return t.nome + ' - ' + (t.falta ? '' : pessoaId ? pessoa(pessoaId).nome : ''); }
+/* Escolher o tipo preenche nome e categoria; escrever "habilitação" oferece "CNH". */
+function ligarNomes(form, idAtual) {
+  var c = form.elements, dica = $('[data-dica]', form), auto = '';
+  if (!c.tipo) return;
+  function falar() {
+    var v = c.titulo.value.trim(), t = tipoPorNome(c.tipo.value), outro = tipoDoTitulo(v);
+    dica.textContent = '';
+    if (t && t.falta && semAcento(v).replace(/[\s-]+$/, '') === semAcento(t.nome)) dica.textContent = 'Complete com ' + t.falta + '.';
+    else if (outro && !outro.falta && !noPadrao(v, outro)) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'bt peq'; b.textContent = 'Usar o nome padrão: ' + nomePadrao(outro, c.pessoa.value).replace(/[\s-]+$/, '');
+      b.onclick = function () { c.tipo.value = outro.nome; escolher(); };
+      dica.appendChild(b);
+    } else if (v && ativos().some(function (d) { return d.id !== idAtual && semAcento(d.titulo) === semAcento(v); })) dica.textContent = 'Já existe um documento com este nome. Se quiser diferenciar, acrescente o ano.';
+  }
+  function escolher() {
+    var t = tipoPorNome(c.tipo.value);
+    if (t) {
+      auto = c.titulo.value = nomePadrao(t, c.pessoa.value);
+      var k = D.categorias.find(function (x) { return semAcento(x.nome) === semAcento(t.categoria); });
+      if (k) c.categoria.value = k.id;
+      if (t.falta) { c.titulo.focus(); c.titulo.setSelectionRange(auto.length, auto.length); }
+    }
+    falar();
+  }
+  c.tipo.onchange = escolher;
+  c.titulo.addEventListener('input', falar);
+  form.addEventListener('change', function (e) {
+    if (e.target.name !== 'pessoa') return;
+    if (auto && c.titulo.value === auto) escolher(); else falar();
+  });
+  falar();
+}
+/* Depois de ler o texto, o app aponta documentos pessoais guardados com outro nome. */
+function sugestoes() { return edita() ? ativos().filter(function (d) { return d.sugestao && tipoPorNome(d.sugestao); }) : []; }
+function telaNomes() {
+  var f = abrir(cab('Padronizar os nomes', true) + '<p class="sub" style="margin-bottom:14px">Li estes documentos e reconheci o tipo. Com nomes iguais para todos, fica mais fácil achar.</p><div class="pilha" data-l>' + sugestoes().map(function (d) {
+    return '<div class="bloco nome" data-id="' + esc(d.id) + '"><small>' + esc(d.titulo) + '</small><b>' + esc(nomePadrao(tipoPorNome(d.sugestao), d.pessoaId)) + '</b><div class="par"><button class="bt peq p" data-n="usar">Usar este nome</button><button class="bt peq" data-n="manter">Deixar como está</button></div></div>';
+  }).join('') + '</div>', { cheia: true });
+  $('[data-l]', f).onclick = async function (e) {
+    var b = e.target.closest('[data-n]');
+    if (!b) return;
+    var l = b.closest('.nome'), d = doc(l.dataset.id);
+    l.querySelectorAll('button').forEach(function (x) { x.disabled = true; });
+    try {
+      var n = await chamar('editarDocumento', { id: d.id, titulo: b.dataset.n === 'usar' ? nomePadrao(tipoPorNome(d.sugestao), d.pessoaId) : d.titulo, pessoaId: d.pessoaId, categoriaId: d.categoriaId, data: d.data, validade: d.validade, valor: d.valor, obs: d.obs });
+      n.criadoPor = d.criadoPor; Object.assign(d, n);
+      cacheArq = cacheArq.filter(function (a) { return a.id !== d.id; });
+      l.remove(); desenhar();
+      if (!sugestoes().length) { fechar(f); avisar('Nomes conferidos.'); }
+    } catch (x) { l.querySelectorAll('button').forEach(function (y) { y.disabled = false; }); falhou(x); }
+  };
+}
+
 /* Ficha: serve para guardar (itens) e para editar (d). */
 function htmlFicha(d, varios) {
-  return (varios ? '' : campo('Nome do documento', 'name="titulo" maxlength="120" value="' + esc(d.titulo) + '" placeholder="Ex.: Nota fiscal da geladeira"', d.id ? '' : 'Se deixar em branco, uso a categoria e a data.')) +
+  function grupo(t, com) { return '<optgroup label="' + t + '">' + TIPOS_DOC.filter(function (x) { return !!x.falta === com; }).map(function (x) { return '<option>' + x.nome + '</option>'; }).join('') + '</optgroup>'; }
+  return (varios ? '' : '<label class="campo"><span>Que documento é?</span><select name="tipo"><option value="">Outro, ou escolha na lista…</option>' + grupo('De cada pessoa', false) + grupo('Contas, compras e outros', true) + '</select><small>Escolhendo aqui, o nome já sai no padrão.</small></label>' +
+    campo('Nome do documento', 'name="titulo" maxlength="120" value="' + esc(d.titulo) + '" placeholder="Ex.: CNH - Maria"', d.id ? '' : 'Se deixar em branco, uso a categoria e a data.') + '<div class="sub dica" data-dica role="status"></div>') +
     '<fieldset><legend>De quem é?</legend><div class="quebra">' + D.pessoas.map(function (p) { return '<label class="chip" style="--c:' + esc(p.cor) + '"><input type="radio" name="pessoa" value="' + esc(p.id) + '"' + (d.pessoaId === p.id ? ' checked' : '') + ' required><i></i>' + esc(p.nome) + '</label>'; }).join('') + '</div></fieldset>' +
     '<label class="campo"><span>Categoria</span><select name="categoria" required><option value="">Escolha…</option>' + opcoesCat(d.categoriaId) + '</select></label>' +
     '<div class="par">' + campo('Data', 'name="data" type="date" value="' + esc(d.data) + '"') + campo('Validade', 'name="validade" type="date" value="' + esc(d.validade) + '"') + '</div>' +
@@ -693,7 +782,9 @@ function htmlFicha(d, varios) {
 function lerFicha(c) {
   var cat = c.categoria.value;
   if (!cat) throw new Error('Escolha a categoria.');
-  return { titulo: c.titulo ? c.titulo.value.trim() || categoria(cat) + (c.data.value ? ' ' + dataBr(c.data.value) : '') : '', pessoaId: c.pessoa.value, categoriaId: cat, data: c.data.value, validade: c.validade.value, valor: lerValor(c.valor.value), obs: c.obs.value };
+  var nome = c.titulo ? c.titulo.value.trim().replace(/\s+-$/, '') : '', t = tipoPorNome(nome);
+  if (t && t.falta && c.data.value) nome += ' - ' + dataBr(c.data.value);
+  return { titulo: c.titulo ? nome || categoria(cat) + (c.data.value ? ' ' + dataBr(c.data.value) : '') : '', pessoaId: c.pessoa.value, categoriaId: cat, data: c.data.value, validade: c.validade.value, valor: lerValor(c.valor.value), obs: c.obs.value };
 }
 /* Manda em pedaços: se a internet cair, tenta de novo o pedaço que faltou. */
 async function enviarArquivo(x, pessoaId) {
@@ -712,6 +803,7 @@ function telaFicha(itens, veioDoScan) {
   var meu = D.pessoas.find(function (p) { return p.nome === D.eu.nome; });
   var d = { titulo: veioDoScan || varios ? '' : sem(itens[0].nome), pessoaId: filtro.pessoa || (D.pessoas.length === 1 ? D.pessoas[0].id : meu ? meu.id : ''), categoriaId: filtro.categoria, data: hoje(), validade: '', valor: null, obs: '' };
   var f = abrir(cab(varios ? 'Guardar ' + itens.length + ' arquivos' : 'Sobre este documento') + (varios ? '<p class="sub" style="margin-bottom:14px">Cada um fica com o nome do próprio arquivo.</p>' : '') + '<form>' + htmlFicha(d, varios) + '<button class="bt p t" type="submit">Guardar</button></form>');
+  ligarNomes($('form', f), '');
   aoEnviar($('form', f), 'Guardando…', async function (c) {
     var dados = lerFicha(c), total = itens.length;
     try {
@@ -732,6 +824,7 @@ function telaFicha(itens, veioDoScan) {
 }
 function telaEditar(id) {
   var d = doc(id), f = abrir(cab('Editar documento') + '<form>' + htmlFicha(d, false) + '<button class="bt p t" type="submit">Salvar</button></form>');
+  ligarNomes($('form', f), id);
   aoEnviar($('form', f), 'Salvando…', async function (c) {
     var n = await chamar('editarDocumento', Object.assign(lerFicha(c), { id: id }));
     n.criadoPor = d.criadoPor; Object.assign(d, n);
@@ -877,6 +970,7 @@ function telaDaLixeira(id) {
 function telaAjuda() {
   var l = [['Escanear um documento', 'Toque em Guardar e em Escanear com a câmera. Ponha a folha sobre um fundo escuro, com boa luz, e fotografe de cima. O app acha os cantos; arraste os pontos se precisar. Para mais folhas, toque em Página. No fim, toque em Continuar, preencha a ficha e guarde.'],
     ['Guardar PDF ou XML de nota fiscal', 'Toque em Guardar e em Enviar arquivo pronto. Pode escolher vários de uma vez. Cada arquivo pode ter até ' + D.maxMB + ' MB.'],
+    ['Dar nomes no padrão', 'Ao guardar, escolha em Que documento é? e o nome sai pronto, como CNH - Maria. Se você escrever habilitação, o app oferece CNH. Depois de ler o texto, ele também avisa na aba Documentos quando reconhece um documento guardado com outro nome. Você decide se troca.'],
     ['Achar um documento', 'Use a busca do topo: ela procura na ficha e também no texto escrito dentro do documento, como o nome da loja ou o CPF. Depois de guardar, o app leva alguns segundos para ler o texto; deixe-o aberto. Letra de mão e foto borrada podem não ser lidas. Os botões com cores filtram por pessoa.'],
     ['Baixar ou mandar no WhatsApp', 'Abra o documento e espere ele aparecer. Baixar salva no celular. Enviar abre a lista de aplicativos, quando o navegador permite.'],
     ['Avisos de validade', 'Preencha a validade de CNH, seguro, garantia e outros. A aba Validades mostra o que já venceu e o que vence em 30 dias.'],
@@ -898,7 +992,7 @@ function abrirPainel() { clearInterval(vigia); fecharTudo(); Painel.abrir(functi
 var TOQUES = {
   google: irAoGoogle, familia_: function () { telaFamilia(); }, voltarEntrada: function () { Memoria.gravar('familia', ''); telaEntrar(); }, verConta: function () { verConta(); }, outroPedido: function () { telaPedido(); },
   outraConta: function () { clearInterval(vigia); Memoria.gravar('conta', ''); Memoria.gravar('painel', ''); telaEntrar(); }, painel: abrirPainel, convidar: function () { telaConvite(); },
-  fechar: tentarFechar, guardar: telaGuardar, ver: verDoc, editar: telaEditar, pessoaForm: telaPessoa, usuarioForm: telaUsuario, categoriaForm: telaCategoria,
+  fechar: tentarFechar, guardar: telaGuardar, nomes: telaNomes, ver: verDoc, editar: telaEditar, pessoaForm: telaPessoa, usuarioForm: telaUsuario, categoriaForm: telaCategoria,
   historico: telaHistorico, pin: telaDefinirPin, aparelhos: telaAparelhos, licenca: telaLicenca, senha: telaSenha, lixeira: telaLixeira, daLixeira: telaDaLixeira, ajuda: telaAjuda,
   aba: function (id) { aba = id; desenhar(); scrollTo(0, 0); },
   pessoa: function (id) { filtro.pessoa = id; if (!id) filtro.fav = false; limite = 40; manterFila(corpo); },
