@@ -1,6 +1,6 @@
 /* Gaveta - desenvolvido por Adilton Andre. Guarda só as telas do app para abrir rápido.
    Documentos e dados nunca ficam aqui: vêm sempre do servidor. */
-var VERSAO = 'gaveta-20261230111544';
+var VERSAO = 'gaveta-20270101204958';
 var TELAS = ['./', 'estilo.css', 'config.js', 'base.js', 'novidades.js', 'instalar.js', 'imagem.js', 'painel.js', 'app.js', 'manifest.json', 'icones/icone.svg', 'vendor/familjen.woff2'];
 self.addEventListener('install', function (e) { e.waitUntil(caches.open(VERSAO).then(function (c) { return c.addAll(TELAS); }).then(function () { return self.skipWaiting(); })); });
 self.addEventListener('activate', function (e) {
